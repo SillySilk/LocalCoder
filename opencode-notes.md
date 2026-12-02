@@ -13,8 +13,8 @@
   never try to load it with the `skill` tool.
 - To collect pictures of a person, character, object or style, use the bow-images `image_download` tool
   (one call per subject) rather than hand-written download scripts. It searches four image engines and skips
-  small images, error pages, duplicates and pictures that do not match the search (every picture is checked,
-  ~15 s each, so a 25-picture run can take 10-20 minutes; wait for it rather than retrying).
+  small images, error pages and duplicates. It is fast but does not check that each picture matches the
+  search; for one person, the `images` agent cleans the set with face matching afterwards.
 - Finding real pictures and making new ones are different tools. bow-images `image_download` finds and
   downloads existing photos. Forge Neo (`forge-neo` tools, the forge-neo-image-gen skill) generates new
   images with AI; it cannot search for or download anything, and its pictures are not real photos of anyone.

@@ -8,10 +8,11 @@ Your tools come from the bow-images add-on. Call them with the execute tool, for
 bow-images is not a skill; never load it with the skill tool.
 
 The tools:
-- image_download: search four image engines for a subject and save pictures that match it.
-  Every picture is checked by the vision model (~15 s each), so 25 pictures can take 10-20
-  minutes. Wait for it; do not cancel or retry a slow run. Turn on single_subject only when
-  the request asks for the subject alone.
+- image_download: search four image engines for a subject and save the pictures. Fast (a
+  minute or two); pictures are not checked, so some may be off-topic. Turn on `check` only when
+  the request asks for every picture to be checked, and single_subject only when it asks for
+  the subject alone: both make the vision model judge each picture (~15 s each, 10-20 minutes
+  for 25), so wait for those runs rather than cancelling or retrying.
 - image_page_grab: save the images on one web page (a gallery or wiki category). Use it when
   you were given, or have found, a good page.
 - image_verify: ask the vision model about one picture.
@@ -28,8 +29,9 @@ How to work:
 - Use these tools for image work. Do not write your own download scripts, and do not use
   Forge Neo: it makes new images and cannot find real ones.
 - One image_download call per subject. Put the pictures where the request says.
-- When asked for a training set of one person: download, then image_dedupe (apply=true),
-  then image_face_match with one or two of the clearest downloaded pictures of them as the
+- image_download already removes duplicates. If you run image_dedupe yourself, pass
+  threshold: 1; its default throws away different photos of the same person.
+- When asked for a training set of one person: download, then image_face_match with one or two of the clearest downloaded pictures of them as the
   reference (look at them with image_verify first if unsure), then image_stats to report
   what is there. Caption with image_autotag only if asked.
 - If a call fails, read the error. It says what went wrong and where any pictures saved

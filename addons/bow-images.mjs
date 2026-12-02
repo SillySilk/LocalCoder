@@ -16,7 +16,7 @@
 
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, copyFileSync, statSync, unlinkSync, openSync, closeSync } from "node:fs";
-import { join, basename, resolve } from "node:path";
+import { join, basename, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 
@@ -245,12 +245,12 @@ function runJob(cfg, port, message, label, target, log, progress, onKept) {
   });
 }
 
-/** Run a job into AgentBow's folder `staging`, copying each picture to
- *  `dest_dir` the moment it is kept, then describe the result. Pictures are
- *  checked before AgentBow saves them, so everything copied has passed; copying
- *  as they come means the folder fills while the run goes, and a run that is
- *  cut short has still delivered what it kept. */
-async function runAndCollect(cfg, staging, message, label, target, dest_dir, progress) {
+/** Run a job into AgentBow's folder `staging`, copy the pictures to `dest_dir`,
+ *  then describe the result. With `liveCopy` (slow, checked runs) each picture is
+ *  copied the moment it passes, so a run cut short has still delivered what it
+ *  kept. With `dedupeAfter` (fast runs) duplicates are removed once the run ends
+ *  and only the rest are copied. */
+async function runAndCollect(cfg, staging, message, label, target, dest_dir, progress, { liveCopy = true, dedupeAfter = false } = {}) {
   const log = [];
   const out = dest_dir ? resolve(dest_dir) : null;
   if (out) mkdirSync(out, { recursive: true });
@@ -271,18 +271,33 @@ async function runAndCollect(cfg, staging, message, label, target, dest_dir, pro
   for (let attempt = 1; ; attempt++) {
     const port = await ensureBow(cfg);
     try {
-      result = await runJob(cfg, port, message, label, target, log, progress, deliver);
+      result = await runJob(cfg, port, message, label, message.count || target, log, progress, liveCopy ? deliver : () => {});
       break;
     } catch (e) {
       if (e instanceof NotConnected && attempt === 1) { await sleep(1000); continue; }
-      const got = out ? `${delivered.size} photos kept before this are in ${out}` :
+      const got = out && liveCopy ? `${delivered.size} photos kept before this are in ${out}` :
         `any photos saved before this are in ${staging}`;
       throw new Error(`${e.message} (${got})`);
     }
   }
 
+  // A fast run skips duplicates afterwards, in one pass over its own folder, so
+  // only the survivors are copied out.
+  let kept = result.downloaded || [];
+  if (dedupeAfter && kept.length > 1) {
+    const runDir = dirname(kept[0]);
+    // Threshold 1: only true copies. AgentBow's default (10) chains similar
+    // portraits together; on a 40-picture test it set aside 26 different photos
+    // of the same person as "duplicates", where only 2 were.
+    await callBowTool("image_dedupe", { dir: runDir, threshold: 1, apply: true });
+    kept = kept.filter((p) => existsSync(p));
+    const removed = result.downloaded.length - kept.length;
+    if (removed) log.push(`duplicates: ${removed} near-duplicate${removed === 1 ? "" : "s"} left out (in ${join(runDir, "_bow_dupes")})`);
+    // The run fetched extra to make up for duplicates; hand over what was asked for.
+    kept = kept.slice(0, target);
+  }
   // Anything the live copy missed (a dropped message) is copied now.
-  for (const p of result.downloaded || []) deliver(p);
+  for (const p of kept) deliver(p);
   const saved = out ? [...delivered.values()] : (result.downloaded || []);
   const sizes = saved.map((p) => `${p} (${Math.round(statSync(p).size / 1024)} KB)`);
   const skipped = log.filter((l) => l.startsWith("skipped")).length;
@@ -295,8 +310,8 @@ async function runAndCollect(cfg, staging, message, label, target, dest_dir, pro
   ].join("\n");
 }
 
-async function download({ query, count = 10, dest_dir, min_side = 512, delay_ms = 1500, sources,
-                          single_subject = false }, progress) {
+async function download({ query, count = 10, dest_dir, min_side = 512, sources,
+                          single_subject = false, check = false }, progress) {
   if (!query) throw new Error("query is required");
   const cfg = settings();
   // AgentBow only writes inside its workspace; download there, then copy out.
@@ -310,15 +325,20 @@ async function download({ query, count = 10, dest_dir, min_side = 512, delay_ms 
       throw new Error(`unknown engine ${unknown.join(", ")}; use any of ${ENGINES.join(", ")}, or leave sources out to use all`);
     }
   }
-  // The photo check is always on. Searches run with the engines' adult filters
-  // off, so without it a name search can return anything (a test search for a
-  // TV character came back mostly adult images of unrelated people). It checks
-  // that each photo matches the search, not what kind of content it is, so an
-  // adult search still gets adult results. Left optional, the model switched it
-  // off to save time, so it is not offered as an option.
-  const message = { type: "scrape_request", query, count, dest_dir: staging, verify: true, single_subject,
-                    min_side, delay_ms, dedupe: true, ...(sources ? { sources } : {}) };
-  return runAndCollect(cfg, staging, message, `"${query}"`, count, dest_dir, progress);
+  // The photo check (a vision-model verdict on every picture, ~15 s each, one at
+  // a time) made runs take 10-20 minutes for about the same mistake rate, so it
+  // is off unless asked for. Without it AgentBow downloads several pictures at
+  // once with no pause; duplicates are removed in one pass afterwards, and a
+  // one-person set is cleaned with image_face_match. "Only that person" still
+  // needs the check: nothing else can tell who else is in a picture.
+  const verify = Boolean(check || single_subject);
+  // The four engines return many of the same pictures (half, in a test run), so
+  // a fast run fetches twice the count and trims back after removing duplicates.
+  const fetch = verify ? count : Math.min(count * 2, 500);
+  const message = { type: "scrape_request", query, count: fetch, dest_dir: staging, verify, single_subject,
+                    min_side, delay_ms: verify ? 1500 : 0, dedupe: verify, ...(sources ? { sources } : {}) };
+  return runAndCollect(cfg, staging, message, `"${query}"`, count, dest_dir, progress,
+                       { liveCopy: verify, dedupeAfter: !verify });
 }
 
 async function pageGrab({ url, count = 50, dest_dir, scrolls = 3 }, progress) {
@@ -373,9 +393,10 @@ const OWN_TOOLS = [{
     "Leave `sources` out: each engine fails on different names (Bing reads \"Reed\" as \"red\"), and all four together " +
     "cover for each other. " +
     "Skips small images, error pages and duplicates. Use this instead of hand-written download scripts when you need " +
-    "N pictures of a person, character, object or style. Call once per subject. Every picture is checked by the " +
-    "vision model and kept only if it matches the search; that takes ~15 s a picture, so 25 pictures can take " +
-    "10-20 minutes. Wait for it: a slow run is working, and progress updates show how far it has got.",
+    "N pictures of a person, character, object or style. Call once per subject. Fast (several downloads at once, " +
+    "usually a minute or two); pictures are not checked against the search, so some may be off-topic. For a set " +
+    "of one person, follow it with image_face_match. Set `check` only when the user asks for every picture to be " +
+    "checked: the vision model then judges each one (~15 s a picture, 10-20 minutes for 25).",
   inputSchema: {
     type: "object",
     properties: {
@@ -385,11 +406,15 @@ const OWN_TOOLS = [{
       single_subject: {
         type: "boolean", default: false,
         description: "Only when the user asks for the subject alone (\"only that person\", \"just her\", " +
-          "\"no one else in the picture\"): reject images where anyone else appears. Leave it off otherwise; " +
+          "\"no one else in the picture\"): reject images where anyone else appears (turns on the slow check). Leave it off otherwise; " +
           "other people in a shot are often wanted (they help anchor a style set).",
       },
+      check: {
+        type: "boolean", default: false,
+        description: "Only when the user asks for it: have the vision model check every picture against the " +
+          "search and keep only matches. Much slower (~15 s a picture).",
+      },
       min_side: { type: "integer", default: 512, description: "Skip images whose shorter side is below this (pixels)" },
-      delay_ms: { type: "integer", default: 1500, description: "Pause between downloads" },
       sources: { type: "array", items: { type: "string", enum: ["yandex", "bing", "brave", "ddg"] },
                  description: "Only to rule an engine out; normally leave this out and all four are used" },
     },
