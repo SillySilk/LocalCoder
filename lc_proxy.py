@@ -66,8 +66,13 @@ def _open_upstream(upstream, method, path, body, headers):
                 raise
             with _start_lock:
                 try:
-                    from lc_engine import start_engine
-                    start_engine()
+                    import lc_engine
+                    # Starting the engine only helps when this is the engine's
+                    # address; otherwise it just delays the error by up to 90 s.
+                    engine = urlsplit(lc_engine.url())
+                    if (upstream.hostname, upstream.port) != (engine.hostname, engine.port):
+                        raise ConnectionRefusedError("not the engine's address")
+                    lc_engine.start_engine()
                 except SystemExit:  # start_engine gives up this way
                     raise ConnectionRefusedError("engine did not start") from None
 
