@@ -14,6 +14,7 @@ Enter at the model prompt picks the default model.
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -310,6 +311,81 @@ def opencode_addons(env):
     return cfg, warnings
 
 
+WRITING = ROOT / "skills" / "writing"
+# The writing helpers: (name, what the main session is told it does).
+WRITING_HELPERS = [
+    ("critic", "Story critic: an adversarial critique of a draft, one focus area per call "
+               "(prose, character, structure, voice, continuity). Reports; never edits."),
+    ("continuity", "Continuity checker: compares new story text with the story bible and earlier "
+                   "chapters and lists contradictions with where each is. Reports; never edits."),
+    ("reader", "First-time reader: reads a draft as the reader persona it is given and says what "
+               "the experience felt like. Pass the persona and what they have already read."),
+]
+
+
+WRITING_COMMANDS = [
+    ("draft", "Draft fiction with the writing guides built in: /draft <what to write>"),
+    ("revise", "Revise fiction with the writing guides built in: /revise <text, file or what to change>"),
+]
+_INCLUDE = re.compile(r"\{\{include ([^}#]+?)(?:#([^}]+))?\}\}")
+
+
+def _guide_text(rel, heading=None):
+    """A guide file without its front matter, or one `## heading` section of it."""
+    text = (WRITING / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    if text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+    if heading:
+        m = re.search(rf"^## {re.escape(heading)}\n.*?(?=^## |\Z)", text, re.M | re.S)
+        if not m:
+            raise ValueError(f"{rel} has no section '## {heading}'")
+        text = m.group(0)
+    return text.strip()
+
+
+def expand_includes(text):
+    """Replace each {{include path[#Heading]}} with that guide text; a path
+    ending in *.md includes every file in that folder, in name order."""
+    def one(m):
+        rel, heading = m.group(1).strip(), m.group(2)
+        if rel.endswith("*.md"):
+            folder = WRITING / rel[:-len("*.md")]
+            return "\n\n".join(_guide_text(p.relative_to(WRITING).as_posix())
+                               for p in sorted(folder.glob("*.md")))
+        return _guide_text(rel, heading)
+    return _INCLUDE.sub(one, text)
+
+
+def writing_mode():
+    """Writing mode for OpenCode: the /writing and /writing-mode commands, three
+    helpers, and leave to read the guides without a prompt. The guides are files
+    the model reads when the task needs them, not registered skills, so a coding
+    session pays nothing for them; a command costs nothing until it is typed."""
+    def fill(path):
+        return path.read_text(encoding="utf-8").replace("{GUIDES}", str(WRITING))
+    body = fill(WRITING / "MODE.md")
+    about = "Writing mode on or off (/writing off): guides and helpers for fiction"
+    return {
+        # /draft and /revise carry their guidance inside the command: a local
+        # model told to "read the guide first" skipped the read (live test,
+        # 2026-12-03), so the guide comes with the request instead.
+        "commands": {"writing": {"template": body, "description": about},
+                     "writing-mode": {"template": body, "description": "Same as /writing"},
+                     **{name: {"template": expand_includes(fill(WRITING / "commands" / f"{name}.md")),
+                               "description": desc} for name, desc in WRITING_COMMANDS}},
+        "agents": {name: {
+            "description": desc,
+            "mode": "subagent",
+            "system": fill(WRITING / "helpers" / f"{name}.md"),
+            # Helpers report; the main session decides. Without the subagent
+            # rule a helper tries to hand its own job on.
+            "permissions": [{"action": a, "resource": "*", "effect": "deny"}
+                            for a in ("subagent", "edit", "write")],
+        } for name, desc in WRITING_HELPERS},
+        "permissions": [{"action": "external_directory", "resource": str(WRITING / "*"), "effect": "allow"}],
+    }
+
+
 def opencode_config(model, ctx, addons=None):
     """OpenCode settings that point it at the engine's OpenAI-style endpoint.
     The limit lets OpenCode show the real fill level and shrink the chat before
@@ -326,11 +402,26 @@ def opencode_config(model, ctx, addons=None):
         "model": f"engine/{model}",
         # Standing notes on this computer's shell and on downloading politely.
         "instructions": [str(ROOT / "opencode-notes.md")],
-        **(addons or {}),
+        **merge_config(writing_mode(), addons or {}),
     })
 
 
-def build_command(tool, f, folder, passthrough, env, relay_port=None):
+def merge_config(*parts):
+    """Config pieces merged one level deep, so agents (and permissions) from
+    several add-ons sit side by side instead of replacing each other."""
+    out = {}
+    for part in parts:
+        for k, v in part.items():
+            if isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k] = {**out[k], **v}
+            elif isinstance(v, list) and isinstance(out.get(k), list):
+                out[k] = out[k] + v
+            else:
+                out[k] = v
+    return out
+
+
+def build_command(tool, f, folder, passthrough, env, relay_port=None, writing=False):
     """The command line and environment for the chosen tool. Claude Code goes
     through this session's relay, on `relay_port`."""
     name = f["name"]
@@ -360,7 +451,8 @@ def build_command(tool, f, folder, passthrough, env, relay_port=None):
     env["OPENCODE_CONFIG_CONTENT"] = opencode_config(name, f["ctx"], addons)
     # A private backend per window: it closes with the window. The shared
     # background service outlives windows and restarts their unfinished chats.
-    return [exe, "--standalone", str(folder)] + passthrough
+    # --writing: the session opens with writing mode already on.
+    return [exe, "--standalone", str(folder)] + passthrough + (["--prompt", "/writing on"] if writing else [])
 
 
 def main():
@@ -374,6 +466,7 @@ def main():
     ap.add_argument("--model")
     ap.add_argument("--tool", choices=["claude", "opencode"])
     ap.add_argument("--yes", action="store_true", help="no questions; accept defaults")
+    ap.add_argument("--writing", action="store_true", help="OpenCode: start with writing mode on")
     ap.add_argument("--check", action="store_true", help="check the setup and exit")
     ap.add_argument("--update", action="store_true",
                     help="update Claude Code, OpenCode and LocalCoder, then check")
@@ -432,7 +525,10 @@ def main():
         except OSError:
             sys.exit("The LocalCoder relay did not start.")
         relay = keep_relay_running(proc, port, upstream)
-    cmd = build_command(tool, f, folder, list(passthrough), env, relay_port=port if relay else None)
+    if a.writing and tool != "opencode":
+        print("Note: --writing is for OpenCode; in Claude Code use the creative-writing-skills plugin.")
+    cmd = build_command(tool, f, folder, list(passthrough), env, relay_port=port if relay else None,
+                        writing=a.writing and tool == "opencode")
 
     print(f"\nLaunching {tool} with {f['name']} in \"{folder}\"\n")
     register_session(f["name"])

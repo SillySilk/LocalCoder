@@ -1,6 +1,6 @@
 # Writing skills in George (OpenCode)
 
-**Status:** plan, 2026-12-02, awaiting owner review.
+**Status:** built 2026-12-03. Live on the default local model: `/writing on|off`, the ask-once offer, coding (no offer) and `/draft` `/revise` (prose, no tool calls) pass. The model skipped "read the guide first", so `/draft` and `/revise` carry their guidance inside the command instead; it still writes em dashes whatever it is told. Not tried live: the helpers, `--writing` in the TUI.
 **Source:** [haowjy/creative-writing-skills](https://github.com/haowjy/creative-writing-skills),
 Apache-2.0, v0.5.5 (24 skills, 11 helper agents, about 240 KB of text).
 

@@ -17,6 +17,14 @@ Regular `claude` is unaffected. The local settings only apply inside the George 
 
 Switching models is just closing the window and starting again with a different pick. The engine keeps the model loaded until George's window closes (unless another George window uses it).
 
+## Writing mode (OpenCode)
+Type `/writing` (or `/writing-mode`) in an OpenCode window to turn on writing mode for fiction: the model reads craft guides for drafting, revising, planning and reviewing when a task needs them, and can hand drafts to three helpers (`critic`, `continuity`, `reader`). Say "talk to <name>" to chat with a character in their voice. `/writing off` turns it off. If you start writing a story with it off, the model asks once whether to turn it on.
+- `/draft <what to write>` and `/revise <text or what to change>` bring the drafting or revising guidance with them, so even a small local model follows it. They work with writing mode on or off.
+- `--writing` starts the session with it already on.
+- Coding sessions pay nothing for it: the guides are read only in writing mode.
+- Off stops further use, but guides already read stay in the chat until it is compacted; a new window is the clean reset.
+- The guides come from [creative-writing-skills](https://github.com/haowjy/creative-writing-skills) (Apache-2.0); see `skills/writing/SOURCE.md`. In Claude Code, use that plugin itself.
+
 ## Models
 Models are managed in **Engine Manager**: `ModelManager.bat` (or the `models` command, if you made it with `install-command.bat models ModelManager.bat`) opens its page. Download, delete, set each model's memory size, and pick the default there.
 
@@ -38,6 +46,7 @@ Models are managed in **Engine Manager**: `ModelManager.bat` (or the `models` co
 ## Tests
 - `python -m pytest tests/unit`: quick checks; never loads a model.
 - `python tests\run_tests.py <model> [--tools claude,opencode]` runs 4 small coding tasks on a real model. Results go to `tests\RESULTS.md`. Uses graphics memory.
+- `python tests\writing_live.py [--model NAME]` checks writing mode on a real model: `/draft` and `/revise` write without tool calls and keep the guides' rules, the offer asked once, nothing in coding or after `/writing off`. Uses graphics memory.
 - `python tests\measure_startup.py <model> [--lean]` shows how many tokens Claude Code uses before doing any work.
 - `python tests\fresh_clone_check.py [--model NAME | --no-model]` clones the repo to a temp folder and runs `--check` and one practice task from the clone with an empty Claude config, proving George needs no Claude login or anything outside the repo. After a pass it records the tool versions in `tested-versions.json`.
 
