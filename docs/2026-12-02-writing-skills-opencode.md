@@ -36,7 +36,7 @@ and a `SOURCE.md` naming the upstream commit. A copy beats pointing at
 `~/.claude/plugins/cache/...`: that path changes on every plugin update and is
 absent on a fresh clone (which `tests/fresh_clone_check.py` exists to prove).
 
-First set, eight skills chosen for writing work rather than project
+First set, nine skills chosen for writing work rather than project
 management:
 
 | Skill | Why |
@@ -49,6 +49,7 @@ management:
 | `story-review` | critique, continuity, copyedit |
 | `story-memory` | keeping a story bible up to date |
 | `reader-sim` | a first-time reader's reaction |
+| `character-sim` | talk with a character in their voice, to find their dialogue |
 
 Left out for now: `kb-management`, `knowledge-layers`, `qi-layer`,
 `md-validation`, `structured-artifact`, `zoom-out`, `writing-staffing`
@@ -74,7 +75,7 @@ as-is, part of step 1 may not be needed. Check that too.
 - George always registers one tiny skill folder, `skills/mode/`, holding
   `writing` and `writing-mode` (same body, two names, so both commands work).
   That is the only startup cost: two short descriptions, well under 200 tokens.
-- The eight writing skills from step 1 are **not** registered as skills. The
+- The nine writing skills from step 1 are **not** registered as skills. The
   `writing` body lists their files with a one-line "read this when..." each, and
   the model reads them with its file tool only when the task needs them. So
   coding sessions pay nothing for them.
@@ -107,7 +108,10 @@ file, subagent calls denied so it can't hand work to itself):
 - `continuity`: reads the story bible and the new text, lists contradictions.
 - `reader`: a first-time reader's reaction from a given persona.
 
-The writer, outliner and muse stay in the main chat. On one local model a
+The writer, outliner, muse and character talk stay in the main chat. A
+character talk *is* the conversation with the user, so it can't run in a
+helper's separate conversation; `/writing` lists it as "say *talk to <name>*",
+and "stop talking" or "step out" ends it. On one local model a
 separate writer only adds a second copy of the context.
 
 ### 4. Measure, then trim
@@ -139,6 +143,4 @@ measurement says it fits.
 - Toggle with `/writing` or `/writing-mode`, inside the session.
 - The AI asks to turn it on when the user seems to be writing fiction prose.
 
-## Open question
-- Is the eight-skill set right, or is anything missing (e.g. `character-sim`
-  for voice work)?
+- `character-sim` is in the set (owner, 2026-12-02: a way to find character dialogue).
