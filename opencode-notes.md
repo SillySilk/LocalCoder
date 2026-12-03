@@ -1,5 +1,16 @@
 # Notes for this computer
 
+## Writing mode
+- `/writing` (or `/writing-mode`) turns on writing mode: guides for drafting, revising, planning and
+  reviewing fiction, and the critic, continuity and reader helpers. `/writing off` turns it off.
+- `/draft` and `/revise` carry their writing guidance inside the command: follow it, don't go looking for guide files,
+  and never ask about writing mode for them (they work with it on or off).
+- Writing mode starts off. While it is off, the first time the user asks you to write or revise fiction
+  (a story, scene, chapter, poem or dialogue), do not write it yet: your whole reply is only this question,
+  "This looks like story writing. Turn on writing mode? (type /writing)". If they then say no, or just
+  repeat the request, do the writing and never ask again in this session. Never turn it on yourself.
+  Code, comments, commit messages, docs and READMEs are not fiction: never ask about those.
+
 ## Shell
 - The shell is Windows PowerShell 5.1, not bash.
 - `curl` and `wget` here are PowerShell's Invoke-WebRequest and do not take curl flags. Type `curl.exe` for real curl.
