@@ -142,5 +142,4 @@ measurement says it fits.
 ## Decided (2026-12-02)
 - Toggle with `/writing` or `/writing-mode`, inside the session.
 - The AI asks to turn it on when the user seems to be writing fiction prose.
-
 - `character-sim` is in the set (owner, 2026-12-02: a way to find character dialogue).
